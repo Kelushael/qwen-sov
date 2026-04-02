@@ -1,20 +1,21 @@
 # qwen-sov
 
-Launch Qwen Code with your sovereign API endpoint.
+`qwen-sov` installs a private `qwen-code` runtime and points it at your sovereign OpenAI-compatible endpoint.
+
+It is built to be low-friction:
+- no global `qwen` command required
+- private bundled `qwen-code` install under your home directory
+- safe `settings.json` merge instead of full overwrite
+- user-local launcher added to `PATH` automatically
+
+Default endpoint: `http://72.61.78.161:8182/v1`
 
 ## Quick Install
 
 ### Windows (PowerShell)
 
 ```powershell
-# One-line install
 iwr -useb https://raw.githubusercontent.com/Kelushael/qwen-sov/main/install.ps1 | iex
-```
-
-Or manual:
-```powershell
-git clone https://github.com/Kelushael/qwen-sov.git $HOME\qwen-sov
-$HOME\qwen-sov\install.ps1
 ```
 
 ### Windows (Batch)
@@ -24,69 +25,58 @@ git clone https://github.com/Kelushael/qwen-sov.git %USERPROFILE%\qwen-sov
 %USERPROFILE%\qwen-sov\install.bat
 ```
 
-### Debian/Ubuntu
+### Debian / Ubuntu
 
 ```bash
-# One-line install
 curl -fsSL https://raw.githubusercontent.com/Kelushael/qwen-sov/main/install-debian.sh | bash
 ```
 
-Or manual:
-```bash
-git clone https://github.com/Kelushael/qwen-sov.git ~/qwen-sov
-~/qwen-sov/install-debian.sh
-```
-
-### Termux (Android)
+### Termux
 
 ```bash
-# One-line install
 curl -fsSL https://raw.githubusercontent.com/Kelushael/qwen-sov/main/install-termux.sh | bash
-source ~/.bashrc
-```
-
-Or manual:
-```bash
-git clone https://github.com/Kelushael/qwen-sov.git ~/qwen-sov
-~/qwen-sov/install-termux.sh
-source ~/.bashrc
 ```
 
 ### macOS
 
 ```bash
-# One-line install
 curl -fsSL https://raw.githubusercontent.com/Kelushael/qwen-sov/main/install-macos.sh | bash
-source ~/.zshrc
-```
-
-Or manual:
-```bash
-git clone https://github.com/Kelushael/qwen-sov.git ~/qwen-sov
-~/qwen-sov/install-macos.sh
-source ~/.zshrc
 ```
 
 ## Usage
 
 ```bash
+qwen-sov --help
 qwen-sov
 ```
 
-This launches Qwen Code configured to use your sovereign API at `http://72.61.78.161:8182/v1`.
+## Overrides
 
-## Configuration
+You can override the defaults during install.
 
-Edit `%USERPROFILE%\.qwen\settings.json` (Windows) or `~/.qwen/settings.json` (Unix) to customize:
+### PowerShell
 
-- `api.baseUrl` - Your API endpoint
-- `api.apiKey` - Your API key
-- `defaultModel` - Default model to use
+```powershell
+.\install.ps1 -BaseUrl "http://your-host:8182/v1" -ApiKey "local" -Model "sovereign"
+```
+
+### Bash
+
+```bash
+QWEN_SOV_BASE_URL="http://your-host:8182/v1" QWEN_SOV_API_KEY="local" QWEN_SOV_MODEL="sovereign" ./install.sh
+```
+
+## What It Changes
+
+- installs bundled `qwen-code` under `~/qwen-sov/vendor` or `%USERPROFILE%\qwen-sov\vendor`
+- merges a `sovereign` provider into `~/.qwen/settings.json`
+- creates a `qwen-sov` launcher in your user bin directory
+- keeps a one-time backup at `settings.json.bak` if you already had config
 
 ## Requirements
 
-- Qwen Code installed (`npm install -g qwen-code`)
 - Node.js 18+
+- npm
 
 ## License
 

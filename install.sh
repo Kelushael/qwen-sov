@@ -1,96 +1,138 @@
 #!/usr/bin/env bash
-# qwen-sov Installer
-# Installs qwen-sov launcher for using your sovereign API with Qwen Code
+set -euo pipefail
 
-set -e
+BASE_URL="${QWEN_SOV_BASE_URL:-http://72.61.78.161:8182/v1}"
+API_KEY="${QWEN_SOV_API_KEY:-local}"
+MODEL="${QWEN_SOV_MODEL:-sovereign}"
+PLATFORM="${QWEN_SOV_PLATFORM:-generic}"
+QWEN_DIR="${HOME}/.qwen"
+INSTALL_ROOT="${HOME}/qwen-sov"
+VENDOR_DIR="${INSTALL_ROOT}/vendor"
+SETTINGS_PATH="${QWEN_DIR}/settings.json"
 
-echo "=== qwen-sov Installer ==="
-echo ""
-
-# Detect home directory
-if [[ "$OSTYPE" == "msys" || "$OSTYPE" == "win32" ]]; then
-    HOME_DIR="$USERPROFILE"
-    SCRIPT_EXT=".bat"
+if [[ "${PLATFORM}" == "termux" && -n "${PREFIX:-}" ]]; then
+  BIN_DIR="${PREFIX}/bin"
 else
-    HOME_DIR="$HOME"
-    SCRIPT_EXT=".sh"
+  BIN_DIR="${HOME}/.local/bin"
 fi
 
-QWEN_DIR="$HOME_DIR/.qwen"
-QWEN_SOV_DIR="$HOME_DIR/qwen-sov"
+LAUNCHER_PATH="${BIN_DIR}/qwen-sov"
+REPO_LAUNCHER_PATH="${INSTALL_ROOT}/qwen-sov"
+LOCAL_QWEN="${VENDOR_DIR}/node_modules/.bin/qwen"
 
-echo "Installing to: $QWEN_SOV_DIR"
-echo ""
+ensure_node() {
+  if command -v node >/dev/null 2>&1 && command -v npm >/dev/null 2>&1; then
+    return 0
+  fi
 
-# Create .qwen settings if not exists
-if [[ ! -d "$QWEN_DIR" ]]; then
-    echo "Creating .qwen directory..."
-    mkdir -p "$QWEN_DIR"
-fi
+  case "${PLATFORM}" in
+    debian)
+      if command -v apt-get >/dev/null 2>&1; then
+        sudo apt-get update
+        sudo apt-get install -y nodejs npm
+      fi
+      ;;
+    termux)
+      if command -v pkg >/dev/null 2>&1; then
+        pkg update -y
+        pkg install -y nodejs
+      fi
+      ;;
+    macos)
+      if command -v brew >/dev/null 2>&1; then
+        brew install node
+      fi
+      ;;
+  esac
 
-# Create/update settings.json for sovereign API
-echo "Configuring Qwen settings for sovereign API..."
-cat > "$QWEN_DIR/settings.json" << 'EOF'
-{
-  "customProviders": [
-    {
-      "name": "sovereign",
-      "baseUrl": "http://72.61.78.161:8182/v1",
-      "apiKey": "local",
-      "models": ["sovereign"]
-    }
-  ],
-  "defaultProvider": "sovereign",
-  "defaultModel": "sovereign",
-  "$version": 3,
-  "security": {
-    "auth": {
-      "selectedType": "api-key"
-    }
-  },
-  "model": {
-    "name": "sovereign"
+  command -v node >/dev/null 2>&1 || { echo "Node.js 18+ is required." >&2; exit 1; }
+  command -v npm >/dev/null 2>&1 || { echo "npm is required." >&2; exit 1; }
+}
+
+merge_settings() {
+  node - "$SETTINGS_PATH" "$BASE_URL" "$API_KEY" "$MODEL" <<'NODE'
+const fs = require("fs");
+const [settingsPath, baseUrl, apiKey, model] = process.argv.slice(2);
+let data = {};
+if (fs.existsSync(settingsPath)) {
+  try {
+    data = JSON.parse(fs.readFileSync(settingsPath, "utf8"));
+  } catch {
+    data = {};
   }
 }
-EOF
+const providers = Array.isArray(data.customProviders)
+  ? data.customProviders.filter((provider) => !(provider && provider.name === "sovereign"))
+  : [];
+providers.push({ name: "sovereign", baseUrl, apiKey, models: [model] });
+data.customProviders = providers;
+data.defaultProvider = "sovereign";
+data.defaultModel = model;
+data.$version = data.$version || 3;
+data.security = typeof data.security === "object" && data.security ? data.security : {};
+data.security.auth = typeof data.security.auth === "object" && data.security.auth ? data.security.auth : {};
+data.security.auth.selectedType = "api-key";
+data.model = typeof data.model === "object" && data.model ? data.model : {};
+data.model.name = model;
+fs.writeFileSync(settingsPath, JSON.stringify(data, null, 2));
+NODE
+}
 
-# Create launcher script
-echo "Creating launcher script..."
+ensure_path() {
+  local line="export PATH=\"${BIN_DIR}:\$PATH\""
+  local files=()
+  case "${PLATFORM}" in
+    macos) files=("${HOME}/.zshrc" "${HOME}/.bashrc") ;;
+    *) files=("${HOME}/.bashrc") ;;
+  esac
 
-if [[ "$SCRIPT_EXT" == ".bat" ]]; then
-    # Windows batch file
-    cat > "$QWEN_SOV_DIR/qwen-sov.bat" << 'EOF'
-@echo off
-set QWEN_CODE_SETTINGS_DIR=%USERPROFILE%\.qwen
-qwen
-EOF
-else
-    # Unix shell script
-    cat > "$QWEN_SOV_DIR/qwen-sov" << 'EOF'
-#!/bin/bash
-export QWEN_CODE_SETTINGS_DIR="$HOME/.qwen"
-qwen "$@"
-EOF
-    chmod +x "$QWEN_SOV_DIR/qwen-sov"
+  for rc in "${files[@]}"; do
+    touch "$rc"
+    grep -F "$BIN_DIR" "$rc" >/dev/null 2>&1 || printf '\n%s\n' "$line" >> "$rc"
+  done
+}
+
+echo "=== qwen-sov Installer ==="
+echo
+echo "Installing to: ${INSTALL_ROOT}"
+echo
+
+mkdir -p "$QWEN_DIR" "$INSTALL_ROOT" "$VENDOR_DIR" "$BIN_DIR"
+ensure_node
+
+if [[ ! -x "$LOCAL_QWEN" ]]; then
+  echo "Installing bundled qwen-code..."
+  npm install --prefix "$VENDOR_DIR" qwen-code tiktoken
 fi
 
-echo ""
+if [[ -f "$SETTINGS_PATH" && ! -f "$SETTINGS_PATH.bak" ]]; then
+  cp "$SETTINGS_PATH" "$SETTINGS_PATH.bak"
+fi
+
+echo "Configuring Qwen settings..."
+merge_settings
+
+cat > "$LAUNCHER_PATH" <<'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+export QWEN_CODE_SETTINGS_DIR="${HOME}/.qwen"
+QWEN_SOV_HOME="${HOME}/qwen-sov"
+LOCAL_QWEN="${QWEN_SOV_HOME}/vendor/node_modules/.bin/qwen"
+if [[ -x "$LOCAL_QWEN" ]]; then
+  exec "$LOCAL_QWEN" "$@"
+fi
+exec qwen "$@"
+EOF
+
+chmod +x "$LAUNCHER_PATH"
+cp "$LAUNCHER_PATH" "$REPO_LAUNCHER_PATH"
+chmod +x "$REPO_LAUNCHER_PATH"
+ensure_path
+
+echo
 echo "=== Installation Complete ==="
-echo ""
-echo "To use qwen-sov:"
-echo ""
-if [[ "$SCRIPT_EXT" == ".bat" ]]; then
-    echo "1. Add to PATH (run in PowerShell as Admin):"
-    echo "   [Environment]::SetEnvironmentVariable('Path', \$env:Path + ';$QWEN_SOV_DIR', 'User')"
-    echo ""
-    echo "2. Restart your terminal"
-    echo ""
-    echo "3. Run: qwen-sov"
-else
-    echo "1. Add to PATH:"
-    echo "   export PATH=\"\$PATH:$QWEN_SOV_DIR\"  # Add to ~/.bashrc or ~/.zshrc"
-    echo ""
-    echo "2. Run: qwen-sov"
-fi
-echo ""
-echo "This launches Qwen Code with your sovereign API at http://72.61.78.161:8182/v1"
+echo "qwen-sov is installed in ${BIN_DIR}"
+echo "Settings live at ${SETTINGS_PATH}"
+echo
+echo "Open a new shell or run: source ~/.bashrc"
+echo "Then try: qwen-sov --help"
